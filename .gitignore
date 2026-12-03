@@ -1,0 +1,9 @@
+.env
+*.env
+cache/
+data/*.db
+data/*.sqlite
+output/
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
