@@ -1,0 +1,22 @@
+# 금감원 발표 내부회계관리제도 감사의견 집계 (대조용)
+# 공식 자료에서 직접 확인한 값만 적는다.
+
+- fiscal_year: 2025
+  source: "금융감독원 보도자료, '25 회계연도 상장법인 재무제표와 내부회계관리제도 감사의견 분석 및 유의사항 안내 (2026-06-16 등록)"
+  url: "https://www.fss.or.kr/fss/bbs/B0000188/view.do?nttId=218387&menuNo=200218"
+  population: "내부회계 감사대상: 직전 사업연도말 자산총액 1천억원 이상 상장법인 (종업원 수 6인 미만 회사 등 제외). 유가증권, 코스닥, 코넥스 포함. 검토 대상 회사는 집계에 없음"
+  audit_targets: 1653          # 유가증권 748, 코스닥 898, 코넥스 7
+  audit_targets_by_market: {유가증권: 748, 코스닥: 898, 코넥스: 7}
+  adequate: 1629
+  adverse_total: 24
+  disclaimer: 11               # 의견거절 (감사범위 제한)
+  adverse: 13                  # 부적정 (중요한 취약점)
+  consolidated_targets: 198    # 연결기준 대상기업, 별도와 연결 모두 적정
+
+- fiscal_year: 2024
+  source: "위 2025 보도자료의 전기 비교 수치"
+  url: "https://www.fss.or.kr/fss/bbs/B0000188/view.do?nttId=218387&menuNo=200218"
+  audit_targets: 1615
+  adverse_total: 33
+  disclaimer: 22
+  adverse: 11

@@ -20,6 +20,9 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("corpcodes"); c.add_argument("--refresh", action="store_true")
     sub.add_parser("test-list")
+    sub.add_parser("list")
+    fa2 = sub.add_parser("fetch-all")
+    fa2.add_argument("--limit", type=int, default=0, help="시험용: 앞의 N건만")
     f = sub.add_parser("fetch")
     f.add_argument("--test", action="store_true", help="시험 회사만")
     f.add_argument("--final-only", action="store_true", help="정정 묶음의 최종본만")
@@ -51,6 +54,39 @@ def main(argv=None):
                 r = rows[0]
                 n = collect_list(dart, con, r["corp_code"], s["report_types"], s["fiscal_years"])
                 print(f"{r['corp_name']} ({r['corp_code']}, {r['stock_code']}): 목록 {n}건")
+
+        elif a.cmd == "list":
+            from datetime import datetime
+            from .collect import collect_market_list
+            from .dart import KST
+            y0 = min(s["fiscal_years"])
+            # 결산월이 12월이 아닌 회사도 있어 사업연도 시작 시점부터 조회한다
+            bgn, end = f"{y0}0101", datetime.now(KST).strftime("%Y%m%d")
+            for m in s["markets"]:
+                n = collect_market_list(dart, con, m, s["report_types"], bgn, end)
+                print(f"시장 {m}: 목록 {n}건")
+
+        elif a.cmd == "fetch-all":
+            from .collect import fetch_documents_parallel
+            ph = ",".join("?" * len(s["fiscal_years"]))
+            mk = ",".join("?" * len(s["markets"]))
+            base = (f"FROM filings WHERE withdrawn=0 AND fiscal_year IN ({ph}) AND corp_cls IN ({mk}) "
+                    "AND (base_report_nm LIKE '사업보고서 (%' OR base_report_nm LIKE '감사보고서%' OR base_report_nm LIKE '연결감사보고서%')")
+            prm = list(s["fiscal_years"]) + list(s["markets"])
+            # 1차: [기재정정]은 제외 (시험 결과 기재정정 zip에는 감사보고서가 없었음)
+            r1 = [r[0] for r in con.execute(f"SELECT rcept_no {base} AND (amend_tag IS NULL OR amend_tag NOT LIKE '%기재정정%') ORDER BY rcept_no", prm)]
+            if a.limit:
+                r1 = r1[:a.limit]
+            print(f"1차 대상 {len(r1)}건")
+            print(fetch_documents_parallel(dart, con, s["paths"]["doc_cache"], r1, s["api"].get("workers", 5)))
+            if not a.limit:
+                # 2차: 받은 공시 중 감사보고서가 하나도 없는 묶음은 나머지 공시도 받는다
+                r2 = [r[0] for r in con.execute(f"""SELECT rcept_no {base} AND group_key IN (
+                        SELECT f.group_key FROM filings f WHERE f.fiscal_year IN ({ph}) GROUP BY f.group_key
+                        HAVING SUM(EXISTS(SELECT 1 FROM document_files d WHERE d.rcept_no=f.rcept_no AND d.doc_name='감사보고서'))=0)
+                        ORDER BY rcept_no""", prm + list(s["fiscal_years"]))]
+                print(f"2차 대상(감사보고서 미확보 묶음의 나머지 공시) {len(r2)}건")
+                print(fetch_documents_parallel(dart, con, s["paths"]["doc_cache"], r2, s["api"].get("workers", 5)))
 
         elif a.cmd == "fetch":
             q = ("SELECT f.rcept_no FROM filings f WHERE f.withdrawn=0 AND f.fiscal_year IN ({})"

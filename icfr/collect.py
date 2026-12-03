@@ -68,25 +68,58 @@ def collect_list(dart: Dart, con, corp_code: str, report_types, fiscal_years) ->
                                pblntf_detail_ty=rt, last_reprt_at="N",
                                page_no=str(page), page_count="100")
             for x in d.get("list", []):
-                base, tag, period = parse_report_nm(x["report_nm"])
-                fy = int(period[:4]) if period else None
-                sm = int(period[5:]) if period else None
-                gk = f"{x['corp_code']}|{rt}|{base}"
-                con.execute(
-                    """INSERT OR REPLACE INTO filings(rcept_no, corp_code, corp_name, stock_code, corp_cls,
-                       report_type, report_nm, base_report_nm, amend_tag, fiscal_period, fiscal_year,
-                       settle_month, rcept_dt, flr_nm, rm, group_key, withdrawn)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (x["rcept_no"], x["corp_code"], x["corp_name"], x.get("stock_code"), x.get("corp_cls"),
-                     rt, x["report_nm"], base, tag, period, fy, sm, x["rcept_dt"], x.get("flr_nm"),
-                     x.get("rm"), gk, 1 if "철" in (x.get("rm") or "") else 0),
-                )
+                insert_filing(con, x, rt)
                 n += 1
             con.commit()
             if d.get("status") == "013" or page >= int(d.get("total_page") or 1):
                 break
             page += 1
     mark_final(con, corp_code)
+    return n
+
+
+def insert_filing(con, x, rt):
+    base, tag, period = parse_report_nm(x["report_nm"])
+    fy = int(period[:4]) if period else None
+    sm = int(period[5:]) if period else None
+    gk = f"{x['corp_code']}|{rt}|{base}"
+    con.execute(
+        """INSERT OR REPLACE INTO filings(rcept_no, corp_code, corp_name, stock_code, corp_cls,
+           report_type, report_nm, base_report_nm, amend_tag, fiscal_period, fiscal_year,
+           settle_month, rcept_dt, flr_nm, rm, group_key, withdrawn)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (x["rcept_no"], x["corp_code"], x["corp_name"], x.get("stock_code"), x.get("corp_cls"),
+         rt, x["report_nm"], base, tag, period, fy, sm, x["rcept_dt"], x.get("flr_nm"),
+         x.get("rm"), gk, 1 if "철" in (x.get("rm") or "") else 0),
+    )
+
+
+def collect_market_list(dart: Dart, con, corp_cls: str, report_types, bgn: str, end: str) -> int:
+    """회사를 지정하지 않고 시장별로 받는다. 개발가이드상 이 경우 검색기간이 3개월로 제한되어 90일씩 끊는다."""
+    from datetime import date, timedelta
+    d0 = date(int(bgn[:4]), int(bgn[4:6]), int(bgn[6:]))
+    d9 = date(int(end[:4]), int(end[4:6]), int(end[6:]))
+    n, corps = 0, set()
+    while d0 <= d9:
+        d1 = min(d0 + timedelta(days=89), d9)
+        for rt in report_types:
+            page = 1
+            while True:
+                d = dart.list_json(bgn_de=d0.strftime("%Y%m%d"), end_de=d1.strftime("%Y%m%d"), corp_cls=corp_cls,
+                                   pblntf_detail_ty=rt, last_reprt_at="N", page_no=str(page), page_count="100")
+                for x in d.get("list", []):
+                    insert_filing(con, x, rt)
+                    corps.add(x["corp_code"])
+                    n += 1
+                con.commit()
+                if d.get("status") == "013" or page >= int(d.get("total_page") or 1):
+                    break
+                page += 1
+        print(f"\r목록 {corp_cls} {d1:%Y-%m-%d}까지 {n}건", end="", file=sys.stderr)
+        d0 = d1 + timedelta(days=1)
+    print(file=sys.stderr)
+    for c in corps:
+        mark_final(con, c)
     return n
 
 
@@ -131,6 +164,53 @@ def fetch_documents(dart: Dart, con, cache_dir: str, rcept_nos: list[str]) -> di
             break
         print(f"\r원문 {already + i}/{total} (오늘 호출 {dart.calls_today()}건)", end="", file=sys.stderr)
     print(file=sys.stderr)
+    return stat
+
+
+def fetch_documents_parallel(dart: Dart, con, cache_dir: str, rcept_nos: list[str], workers: int = 5) -> dict:
+    """동시 다운로드. 이미 받은 문서는 건너뛴다. 020(한도)이면 멈추고, 네트워크 오류가 이어지면 1건씩으로 줄인다."""
+    import concurrent.futures as cf
+    import time
+    todo = [r for r in rcept_nos if not _ok_file(con, r)]
+    total = len(rcept_nos)
+    stat = {"전체": total, "이미 받음": total - len(todo), "새로 받음": 0, "실패": 0, "중단": None}
+    t0, done, neterr = time.time(), 0, 0
+    i = 0
+    while i < len(todo):
+        if dart.calls_today() + workers > dart.daily_limit:
+            stat["중단"] = f"오늘 호출 {dart.calls_today()}건으로 설정 한도 근접"
+            break
+        batch = todo[i:i + workers * 4]
+        with cf.ThreadPoolExecutor(workers) as ex:
+            for rno, (st, msg, data) in zip(batch, ex.map(dart.fetch_zip_raw, batch)):
+                dart.log_call("document.xml", {"rcept_no": rno}, st)
+                if st == "000":
+                    p = doc_path(cache_dir, rno)
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_bytes(data)
+                    _record_doc(con, rno, "ok", None, str(p), len(data))
+                    index_zip(con, rno, data)
+                    stat["새로 받음"] += 1
+                    neterr = 0
+                elif st == "020":
+                    stat["중단"] = f"020 {msg}"
+                elif st == "neterr":
+                    neterr += 1
+                    stat["실패"] += 1
+                else:
+                    _record_doc(con, rno, st, msg, None, None)
+                    stat["실패"] += 1
+        i += len(batch)
+        done += len(batch)
+        if stat["중단"]:
+            break
+        if neterr >= workers and workers > 1:
+            print(f"\n네트워크 오류가 이어져 동시 다운로드 수를 {workers}에서 1로 줄입니다", file=sys.stderr)
+            workers = 1
+        el = time.time() - t0
+        eta = el / done * (len(todo) - done) / 60
+        print(f"원문 {stat['이미 받음'] + done}/{total} 새로 {stat['새로 받음']} 실패 {stat['실패']} "
+              f"경과 {el/60:.0f}분 남은 예상 {eta:.0f}분 (오늘 호출 {dart.calls_today()}건)", file=sys.stderr, flush=True)
     return stat
 
 

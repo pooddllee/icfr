@@ -4,7 +4,7 @@
 markets: [Y, K]
 
 # 사업연도: 보고서명 괄호 안 결산기(예: "사업보고서 (2024.12)")의 연도 기준.
-fiscal_years: [2023, 2024, 2025]
+fiscal_years: [2025]
 
 # 수집할 공시상세유형 (OpenDART 개발가이드 pblntf_detail_ty)
 #   A001 사업보고서 (상장사 감사보고서, 연결감사보고서가 첨부됨)
@@ -14,8 +14,9 @@ report_types: [A001, F001, F002]
 # OpenDART 호출 제한
 api:
   daily_limit: 18000        # 하루(한국시간) 호출 수가 이 값에 이르면 멈춤. 가이드상 일반 한도 20,000건
-  delay_seconds: 0.3        # 호출 사이 대기시간
-  timeout_seconds: 60
+  delay_seconds: 0.3        # 호출 시작 사이 최소 간격
+  workers: 5                # 원문 동시 다운로드 수. 오류가 나면 1로 낮춘다
+  timeout_seconds: 180
 
 # 1단계 시험용 회사 (정식 회사명 또는 종목코드)
 test_companies:

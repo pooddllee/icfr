@@ -5,6 +5,8 @@
 - api/document.xml : 공시서류원본파일 zip
 """
 import json
+import re
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -34,6 +36,7 @@ class Dart:
         self.timeout = settings["api"]["timeout_seconds"]
         self.session = requests.Session()
         self._last = 0.0
+        self._lock = threading.Lock()
 
     # 호출 수 관리 ------------------------------------------------------
     @staticmethod
@@ -85,6 +88,35 @@ class Dart:
         if d.get("status") not in ("000", "013"):
             raise DartError(d.get("status"), d.get("message"))
         return d
+
+    def fetch_zip_raw(self, rcept_no: str):
+        """여러 스레드에서 동시에 부를 수 있는 원문 다운로드. DB를 건드리지 않는다.
+        반환: (status, message, content). 정상이면 status '000'."""
+        with self._lock:  # 호출 시작 간격만 맞춘다
+            wait = self.delay - (time.time() - self._last)
+            if wait > 0:
+                time.sleep(wait)
+            self._last = time.time()
+        try:
+            resp = requests.get(BASE + "document.xml", params={"crtfc_key": self._key, "rcept_no": rcept_no},
+                                timeout=self.timeout)
+        except requests.RequestException as e:
+            return "neterr", type(e).__name__, None
+        content = resp.content
+        if content[:2] == b"PK":
+            return "000", None, content
+        text = content.decode("utf-8", "ignore")
+        m = re.search(r"<status>(.*?)</status>.*?<message>(.*?)</message>", text, re.S)
+        if m:
+            return m.group(1), m.group(2), None
+        try:
+            j = json.loads(text)
+            return j.get("status", "error"), j.get("message"), None
+        except ValueError:
+            return "error", text[:200], None
+
+    def log_call(self, endpoint, params, status):
+        self._log(endpoint, params, status)
 
     def binary(self, endpoint, **params) -> bytes:
         """zip을 돌려준다. 오류면 DartError."""
