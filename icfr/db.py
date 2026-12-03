@@ -82,6 +82,21 @@ CREATE TABLE IF NOT EXISTS icfr_opinions (
     PRIMARY KEY (corp_code, fiscal_year, settle_month, scope)
 );
 
+-- 3단계: 사유 유형 자동 분류 결과. classify 실행 때마다 다시 만든다.
+CREATE TABLE IF NOT EXISTS reason_tags (
+    corp_code TEXT, fiscal_year INTEGER, settle_month INTEGER, scope TEXT,
+    reason_type TEXT, keywords TEXT, evidence TEXT,
+    PRIMARY KEY (corp_code, fiscal_year, settle_month, scope, reason_type)
+);
+
+-- 화면에서 수정한 사유 유형. 재수집, 재분류해도 지우지 않는다.
+CREATE TABLE IF NOT EXISTS reason_overrides (
+    corp_code TEXT, fiscal_year INTEGER, settle_month INTEGER, scope TEXT,
+    reason_types TEXT,      -- JSON 목록
+    memo TEXT, updated_at TEXT,
+    PRIMARY KEY (corp_code, fiscal_year, settle_month, scope)
+);
+
 -- 정기보고서 주요정보 API (회계감사인의 명칭 및 감사의견) 원자료. 재무제표 감사의견 보조용.
 CREATE TABLE IF NOT EXISTS fs_opinion_api (
     corp_code TEXT, bsns_year TEXT, rcept_no TEXT, row_bsns_year TEXT,

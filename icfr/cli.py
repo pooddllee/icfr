@@ -26,12 +26,15 @@ def main(argv=None):
     e = sub.add_parser("extract"); e.add_argument("--test", action="store_true")
     fa = sub.add_parser("fs-api"); fa.add_argument("--test", action="store_true")
     sub.add_parser("review")
+    sub.add_parser("classify")
+    sub.add_parser("html")
+    sub.add_parser("excel")
     sub.add_parser("status")
     a = ap.parse_args(argv)
 
     s = load_settings()
     con = connect(s["paths"]["db"])
-    dart = Dart(get_api_key(), con, s) if a.cmd not in ("status", "extract", "review") else None
+    dart = Dart(get_api_key(), con, s) if a.cmd not in ("status", "extract", "review", "classify", "html", "excel") else None
 
     try:
         if a.cmd == "corpcodes":
@@ -113,6 +116,19 @@ def main(argv=None):
                 with open(p, "w", newline="", encoding="utf-8-sig") as fh:
                     w = csv.writer(fh); w.writerow(cols); w.writerows([list(r) for r in rows])
                 print(f"{name} {len(rows)}건 -> {p}")
+
+        elif a.cmd == "classify":
+            from .reasons import classify_all
+            n, t = classify_all(con)
+            print(f"비적정 {n}건 분류, 유형 태그 {t}개")
+
+        elif a.cmd == "html":
+            from .report_html import build
+            print(build(con, s))
+
+        elif a.cmd == "excel":
+            from .export_excel import build
+            print(build(con, s))
 
         elif a.cmd == "status":
             print("공시목록:", con.execute("SELECT COUNT(*) FROM filings").fetchone()[0])
