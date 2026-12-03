@@ -10,6 +10,8 @@ TYPE_COUNT_NOTE = "사유 유형별 건수는 복수 집계 기준입니다. 한
 
 
 def opinion_group(level, opinion):
+    if opinion == "의견 없음":
+        return "의견 없음"
     if opinion == "판정불가" or not level:
         return "판정불가"
     if opinion == "적정":
@@ -52,7 +54,7 @@ def cases(con) -> pd.DataFrame:
     df["types"] = df["types"].map(lambda xs: sorted(xs, key=lambda t: order.get(t, 99)))
     df["market"] = df["corp_cls"].map(lambda c: MARKET.get(c, c))
     df["opinion_group"] = [opinion_group(l, o) for l, o in zip(df["level"], df["opinion"])]
-    df["is_adverse"] = ~df["opinion_group"].isin(["적정", "판정불가"])
+    df["is_adverse"] = ~df["opinion_group"].isin(["적정", "판정불가", "의견 없음"])
     return df.sort_values(["fiscal_year", "corp_name", "scope"], ascending=[False, True, False]).reset_index(drop=True)
 
 
@@ -114,3 +116,28 @@ def unclassified(df):
 
 def biz_mismatch(df):
     return df[df.biz_compare.isin(["불일치", "비교불가"])]
+
+
+def fss_compare(df):
+    """금감원 발표 수치(config/fss_reference.yaml)와 이 도구 집계 비교. 별도, 인증수준 '감사' 기준."""
+    import yaml
+    from .config import ROOT
+    ref = yaml.safe_load(open(ROOT / "config" / "fss_reference.yaml", encoding="utf-8"))
+    rows = []
+    for r in ref:
+        y = r["fiscal_year"]
+        d = df[(df.fiscal_year == y) & (df.scope == "별도")]
+        if d.empty:
+            continue
+        a = d[d.level == "감사"]
+        ours = {"감사 대상(감사 의견이 있는 회사)": a.corp_code.nunique(),
+                "비적정 합계": a[a.is_adverse].corp_code.nunique(),
+                "의견거절": a[a.opinion == "의견거절"].corp_code.nunique(),
+                "부적정": a[a.opinion == "부적정"].corp_code.nunique()}
+        fss = {"감사 대상(감사 의견이 있는 회사)": r.get("audit_targets"), "비적정 합계": r.get("adverse_total"),
+               "의견거절": r.get("disclaimer"), "부적정": r.get("adverse")}
+        for k in ours:
+            rows.append({"사업연도": y, "항목": k, "금감원": fss[k], "이 도구": ours[k],
+                         "차이(도구-금감원)": None if fss[k] is None else ours[k] - fss[k],
+                         "금감원 출처": r["url"]})
+    return pd.DataFrame(rows)

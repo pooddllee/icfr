@@ -115,6 +115,9 @@ with t_corp:
             case_block(r, kp="c")
 
 with t_check:
+    st.subheader("금감원 발표 수치와 비교")
+    st.caption("별도 기준, 인증수준이 감사인 회사. 금감원 분석대상은 직전 사업연도말 자산 1천억원 이상 상장법인(코넥스 포함)입니다.")
+    st.dataframe(views.fss_compare(df), hide_index=True, column_config={"금감원 출처": st.column_config.LinkColumn()})
     un = views.unclassified(df)
     st.subheader(f"판정불가 ({len(un)}건)")
     st.caption("config/opinion_rules.yaml 규칙에 맞는 문구가 없어 판정하지 못한 건입니다. 원문을 보고 규칙을 추가한 뒤 extract를 다시 실행하세요.")

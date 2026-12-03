@@ -398,8 +398,8 @@ def process_group(con, group_key: str, rules: dict):
         seg = find_section(xml, rules["section_titles"][scope])
         if not seg:
             if scope == "별도":
-                rows.append(base_row(final, scope, f, fname) | {"opinion": "판정불가",
-                                                               "note": "내부회계 의견 구간 없음"})
+                rows.append(base_row(final, scope, f, fname) | {"opinion": "의견 없음",
+                                                               "note": "감사보고서에 내부회계 의견 구간 없음"})
             continue  # 연결 내부회계 의견이 없는 회사
         r = classify_icfr(seg, rules)
         fo, fs = fs_opinion(xml, rules)

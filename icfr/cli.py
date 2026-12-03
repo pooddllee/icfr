@@ -178,9 +178,13 @@ def main(argv=None):
 
 
 def target_groups(con, s, test):
-    q = ("SELECT DISTINCT group_key FROM filings WHERE base_report_nm LIKE '사업보고서 (%' AND fiscal_year IN ({})"
-         .format(",".join("?" * len(s["fiscal_years"]))))
-    params = list(s["fiscal_years"])
+    """사업보고서 묶음 + 같은 사업연도 사업보고서가 없는 회사의 별도 제출 감사보고서(F001) 묶음"""
+    ph = ",".join("?" * len(s["fiscal_years"]))
+    mk = ",".join("?" * len(s["markets"]))
+    q = (f"SELECT DISTINCT group_key FROM filings f WHERE fiscal_year IN ({ph}) AND corp_cls IN ({mk}) AND ("
+         "base_report_nm LIKE '사업보고서 (%' OR (report_type='F001' AND NOT EXISTS (SELECT 1 FROM filings b "
+         "WHERE b.corp_code=f.corp_code AND b.fiscal_year=f.fiscal_year AND b.base_report_nm LIKE '사업보고서 (%')))")
+    params = list(s["fiscal_years"]) + list(s["markets"])
     if test:
         codes = [r["corp_code"] for n in s["test_companies"] for r in find_corp(con, n)]
         q += " AND corp_code IN ({})".format(",".join("?" * len(codes)))

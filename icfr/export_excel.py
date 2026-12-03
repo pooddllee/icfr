@@ -120,6 +120,7 @@ def build(con, settings) -> str:
     write_sheet(wb, "요약_의견별", views.summary_opinions(df).astype({"구분": str}))
     ts = views.summary_types(df)
     write_sheet(wb, "요약_사유유형(복수집계)", ts, {c: 14 for c in ts.columns})
+    write_sheet(wb, "검증_금감원대조", views.fss_compare(df), {"금감원 출처": 60, "항목": 30})
     write_sheet(wb, "검증_판정불가", case_table(views.unclassified(df)), wide)
     write_sheet(wb, "검증_사업보고서대조", case_table(views.biz_mismatch(df)), wide)
     wb.save(out)

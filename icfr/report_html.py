@@ -33,6 +33,7 @@ def build(con, settings) -> str:
             "reason_types": _table(views.summary_types(df)),
         },
         "type_note": views.TYPE_COUNT_NOTE,
+        "fss": _table(views.fss_compare(df)),
     }
     js = json.dumps(data, ensure_ascii=False, default=str).replace("</", "<\\/")
     out = Path(settings["paths"]["db"]).parent.parent / "output" / "report.html"
@@ -152,7 +153,7 @@ document.getElementById('corp').addEventListener('input',e=>{
 
 // 검증
 const un=C.filter(c=>c.opinion==='판정불가'), mm=C.filter(c=>c.biz_compare==='불일치'||c.biz_compare==='비교불가');
-document.getElementById('s-check').innerHTML='<h2>판정불가 ('+un.length+'건)</h2><div class="note">판정 규칙(config/opinion_rules.yaml)에 맞는 문구가 없어 판정하지 못한 건입니다.</div>'+
+document.getElementById('s-check').innerHTML='<h2>금감원 발표 수치와 비교</h2><div class="note">별도 기준, 인증수준이 감사인 회사. 금감원 분석대상은 직전 사업연도말 자산 1천억원 이상 상장법인(코넥스 포함)입니다.</div>'+table(D.fss)+'<h2>판정불가 ('+un.length+'건)</h2><div class="note">판정 규칙(config/opinion_rules.yaml)에 맞는 문구가 없어 판정하지 못한 건입니다.</div>'+
  (un.length?un.map(c=>card(c)+'<div class="note">사유: '+esc(c.note)+'</div>').join(''):'<div class="note">없음</div>')+
  '<h2>감사보고서와 사업보고서 기재 대조 ('+mm.length+'건)</h2>'+
  (mm.length?'<div class="tw"><table><thead><tr><th>회사</th><th>사업연도</th><th>구분</th><th>감사보고서</th><th>사업보고서 기재</th><th>결과</th><th>내용</th></tr></thead><tbody>'+
