@@ -7,3 +7,5 @@ output/
 __pycache__/
 *.pyc
 .streamlit/secrets.toml
+data/*.db-wal
+data/*.db-shm
