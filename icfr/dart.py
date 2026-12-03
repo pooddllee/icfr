@@ -74,9 +74,12 @@ class Dart:
 
     # 개별 API --------------------------------------------------------
     def list_json(self, **params) -> dict:
-        resp = self._get("list.json", params)
+        return self.json("list.json", **params)
+
+    def json(self, endpoint, **params) -> dict:
+        resp = self._get(endpoint, params)
         d = resp.json()
-        self._log("list.json", params, d.get("status"))
+        self._log(endpoint, params, d.get("status"))
         if d.get("status") == "020":
             raise DailyLimitReached(d.get("message"))
         if d.get("status") not in ("000", "013"):

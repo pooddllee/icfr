@@ -23,12 +23,15 @@ def main(argv=None):
     f = sub.add_parser("fetch")
     f.add_argument("--test", action="store_true", help="시험 회사만")
     f.add_argument("--final-only", action="store_true", help="정정 묶음의 최종본만")
+    e = sub.add_parser("extract"); e.add_argument("--test", action="store_true")
+    fa = sub.add_parser("fs-api"); fa.add_argument("--test", action="store_true")
+    sub.add_parser("review")
     sub.add_parser("status")
     a = ap.parse_args(argv)
 
     s = load_settings()
     con = connect(s["paths"]["db"])
-    dart = Dart(get_api_key(), con, s) if a.cmd != "status" else None
+    dart = Dart(get_api_key(), con, s) if a.cmd not in ("status", "extract", "review") else None
 
     try:
         if a.cmd == "corpcodes":
@@ -62,6 +65,55 @@ def main(argv=None):
             st = fetch_documents(dart, con, s["paths"]["doc_cache"], rnos)
             print(st)
 
+        elif a.cmd == "extract":
+            from .extract import load_rules, process_group
+            rules = load_rules()
+            groups = target_groups(con, s, a.test)
+            con.execute("DELETE FROM icfr_opinions WHERE corp_code IN (SELECT DISTINCT corp_code FROM filings WHERE group_key IN ({}))".format(",".join("?" * len(groups))), groups)
+            n = 0
+            for i, g in enumerate(groups, 1):
+                for row in process_group(con, g, rules):
+                    cols = ",".join(row)
+                    con.execute(f"INSERT OR REPLACE INTO icfr_opinions({cols}) VALUES ({','.join('?' * len(row))})", list(row.values()))
+                    n += 1
+                print(f"\r추출 {i}/{len(groups)}", end="", file=sys.stderr)
+            con.commit()
+            print(file=sys.stderr)
+            for r in con.execute("SELECT scope, level, opinion, COUNT(*) n FROM icfr_opinions GROUP BY 1,2,3 ORDER BY 1,2,3"):
+                print(f"{r['scope']} {r['level']} {r['opinion']}: {r['n']}")
+            print(f"저장 {n}행")
+
+        elif a.cmd == "fs-api":
+            groups = target_groups(con, s, a.test)
+            done = {(r[0], r[1]) for r in con.execute("SELECT DISTINCT corp_code, bsns_year FROM fs_opinion_api")}
+            for g in groups:
+                f = con.execute("SELECT corp_code, fiscal_year FROM filings WHERE group_key=? LIMIT 1", (g,)).fetchone()
+                key = (f["corp_code"], str(f["fiscal_year"]))
+                if key in done:
+                    continue
+                d = dart.json("accnutAdtorNmNdAdtOpinion.json", corp_code=key[0], bsns_year=key[1], reprt_code="11011")
+                for x in d.get("list", []):
+                    con.execute("INSERT OR REPLACE INTO fs_opinion_api VALUES (?,?,?,?,?,?,?,?,?,?)",
+                                (key[0], key[1], x.get("rcept_no"), x.get("bsns_year"), x.get("adtor"), x.get("adt_opinion"),
+                                 x.get("emphs_matter"), x.get("core_adt_matter"), x.get("adt_reprt_spcmnt_matter"), x.get("stlm_dt")))
+                con.commit()
+                print(key, d.get("status"), len(d.get("list", [])))
+
+        elif a.cmd == "review":
+            import csv
+            from pathlib import Path
+            out = Path(s["paths"]["db"]).parent.parent / "output"
+            out.mkdir(exist_ok=True)
+            cols = ["corp_name", "stock_code", "corp_cls", "fiscal_year", "scope", "level", "opinion", "auditor",
+                    "opinion_sentence", "note", "biz_auditor", "biz_level", "biz_opinion", "biz_compare", "biz_diff",
+                    "audit_rcept_no", "final_rcept_no", "dart_url"]
+            for name, where in (("판정불가", "opinion='판정불가'"), ("사업보고서대조", "biz_compare<>'일치'")):
+                rows = con.execute(f"SELECT {','.join(cols)} FROM icfr_opinions WHERE {where} ORDER BY corp_name, fiscal_year, scope").fetchall()
+                p = out / f"검증_{name}.csv"
+                with open(p, "w", newline="", encoding="utf-8-sig") as fh:
+                    w = csv.writer(fh); w.writerow(cols); w.writerows([list(r) for r in rows])
+                print(f"{name} {len(rows)}건 -> {p}")
+
         elif a.cmd == "status":
             print("공시목록:", con.execute("SELECT COUNT(*) FROM filings").fetchone()[0])
             for r in con.execute("SELECT status, COUNT(*) n FROM documents GROUP BY status"):
@@ -71,6 +123,17 @@ def main(argv=None):
     except DailyLimitReached as e:
         print(f"일일 호출 한도로 중단: {e}. 내일 같은 명령을 다시 실행하면 이어서 받습니다.")
         sys.exit(2)
+
+
+def target_groups(con, s, test):
+    q = ("SELECT DISTINCT group_key FROM filings WHERE base_report_nm LIKE '사업보고서 (%' AND fiscal_year IN ({})"
+         .format(",".join("?" * len(s["fiscal_years"]))))
+    params = list(s["fiscal_years"])
+    if test:
+        codes = [r["corp_code"] for n in s["test_companies"] for r in find_corp(con, n)]
+        q += " AND corp_code IN ({})".format(",".join("?" * len(codes)))
+        params += codes
+    return [r[0] for r in con.execute(q + " ORDER BY group_key", params)]
 
 
 if __name__ == "__main__":

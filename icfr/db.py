@@ -63,6 +63,32 @@ CREATE TABLE IF NOT EXISTS api_calls (
     status    TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_calls_date ON api_calls(kst_date);
+
+-- 2단계 추출 결과. extract 실행 때마다 다시 만든다 (수작업 수정은 별도 테이블에 둔다).
+CREATE TABLE IF NOT EXISTS icfr_opinions (
+    corp_code TEXT, corp_name TEXT, stock_code TEXT, corp_cls TEXT,
+    fiscal_year INTEGER, settle_month INTEGER, scope TEXT,       -- 별도/연결
+    level TEXT,                 -- 감사/검토
+    opinion TEXT,               -- 적정/부적정/의견거절/검토결론 미표명/판정불가 등
+    opinion_sentence TEXT, matched_rule TEXT, reason_text TEXT,
+    auditor TEXT, fs_opinion TEXT, fs_opinion_sentence TEXT,
+    biz_auditor TEXT, biz_level TEXT, biz_opinion TEXT,
+    biz_compare TEXT,           -- 일치/불일치/비교불가
+    biz_diff TEXT,
+    api_auditor TEXT, api_fs_opinion TEXT,   -- 정기보고서 주요정보 API 당기 값 (보조)
+    final_rcept_no TEXT,        -- 정정 묶음 최종본
+    audit_rcept_no TEXT,        -- 감사보고서가 첨부된 공시
+    audit_file TEXT, dart_url TEXT, note TEXT, section_text TEXT,
+    PRIMARY KEY (corp_code, fiscal_year, settle_month, scope)
+);
+
+-- 정기보고서 주요정보 API (회계감사인의 명칭 및 감사의견) 원자료. 재무제표 감사의견 보조용.
+CREATE TABLE IF NOT EXISTS fs_opinion_api (
+    corp_code TEXT, bsns_year TEXT, rcept_no TEXT, row_bsns_year TEXT,
+    adtor TEXT, adt_opinion TEXT, emphs_matter TEXT, core_adt_matter TEXT, adt_reprt_spcmnt_matter TEXT,
+    stlm_dt TEXT,
+    PRIMARY KEY (corp_code, bsns_year, row_bsns_year)
+);
 """
 
 
