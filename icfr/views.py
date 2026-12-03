@@ -114,6 +114,10 @@ def unclassified(df):
     return df[df.opinion == "판정불가"]
 
 
+def no_opinion(df):
+    return df[df.opinion == "의견 없음"]
+
+
 def biz_mismatch(df):
     return df[df.biz_compare.isin(["불일치", "비교불가"])]
 

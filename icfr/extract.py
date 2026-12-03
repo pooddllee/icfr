@@ -103,11 +103,14 @@ def find_section(xml: str, title_patterns):
 
 # 감사인 ------------------------------------------------------------------------
 def merge_spaced(text: str):
-    """'안 진 회 계 법 인' 처럼 한 글자씩 띄운 한글을 붙인다."""
-    toks, out, buf = text.split(), [], []
-    for t in toks:
+    """'안 진 회 계 법 인', '신 우회계법인' 처럼 한 글자씩 띄운 한글을 붙인다."""
+    out, buf = [], []
+    for t in text.split():
         if len(t) == 1 and re.match(r"[가-힣]", t):
             buf.append(t)
+            continue
+        if buf and re.match(r"[가-힣]", t):
+            out.append("".join(buf) + t); buf = []
             continue
         if buf:
             out.append("".join(buf)); buf = []
@@ -119,11 +122,24 @@ def merge_spaced(text: str):
 
 def find_auditor(text: str):
     """텍스트에서 처음 나오는 'OO회계법인'. 띄어쓴 이름, '회계법인 OO' 형태도 처리."""
+    # 글자마다 띄어 쓴 이름: "111한 영 회 계 법 인" → 한영회계법인 (앞 글자가 붙어 있어도 처리)
+    # "회 계 법 인 리 안 대표" 처럼 회계법인이 앞에 오는 띄어쓴 이름
+    m = re.search(r"회\s+계\s+법\s+인\s+((?:[가-힣]\s+){1,8})대\s*표", text)
+    if m:
+        return "회계법인 " + re.sub(r"\s+", "", m.group(1))
+    m = re.search(r"((?:[가-힣]\s+){1,8})회\s+계\s+법\s+인", text)
+    if m:
+        name = re.sub(r"\s+", "", m.group(1))
+        # 주소나 문장 끝 글자가 이름 앞에 붙은 경우 제거: "4층 정 동", "빌딩 신 우", "니다 현 대"
+        if len(name) > 2 and re.match(r"\d층|\d호|빌딩|니다|타워|센터", text[max(m.start() - 1, 0):m.start() + 1]):
+            name = name[1:]
+        return name + "회계법인"
     toks = merge_spaced(text)
     for i, t in enumerate(toks):
         if "회계법인" not in t:
             continue
-        t2 = re.sub(r"^[^가-힣A-Za-z]+", "", t)
+        t2 = re.split(r"[)\]）]", t)[-1]
+        t2 = re.sub(r"^[^가-힣A-Za-z]+", "", t2)
         t2 = re.sub(r"(회계법인).*$", r"\1", t2)
         if t2 == "회계법인":
             nxt = toks[i + 1] if i + 1 < len(toks) else ""
@@ -170,6 +186,8 @@ def classify_icfr(seg_xml: str, rules: dict) -> dict:
             break
     if not hit:
         r["note"] = "의견 문구가 규칙에 없음"
+        if ".jpg" in T.text and not bs:
+            r["note"] = "보고서 본문이 이미지 파일이라 글자를 읽을 수 없음"
         be = T.find(rules["body_end"], body_a)
         a, b = T.orig(body_a), T.orig(be[0]) if be else len(T.text)
         r["opinion_sentence"] = T.text[a:b][:3000]
@@ -392,7 +410,7 @@ def process_group(con, group_key: str, rules: dict):
         f = latest_with(doc_name)
         if not f:
             if scope == "별도":
-                rows.append(base_row(final, scope, None, None) | {"opinion": "판정불가", "note": "감사보고서 첨부 없음"})
+                rows.append(base_row(final, scope, None, None) | {"opinion": "의견 없음", "note": "공시 원문에 감사보고서 첨부 없음"})
             continue
         xml, fname = read_member(f["path"], doc_name, con, f["rcept_no"])
         seg = find_section(xml, rules["section_titles"][scope])

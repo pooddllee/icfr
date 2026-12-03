@@ -27,6 +27,7 @@ def main(argv=None):
     f.add_argument("--test", action="store_true", help="시험 회사만")
     f.add_argument("--final-only", action="store_true", help="정정 묶음의 최종본만")
     e = sub.add_parser("extract"); e.add_argument("--test", action="store_true")
+    e.add_argument("--downloaded-only", action="store_true", help="원문을 받은 회사만 (수집 중간 결과용)")
     fa = sub.add_parser("fs-api"); fa.add_argument("--test", action="store_true")
     sub.add_parser("review")
     sub.add_parser("classify")
@@ -108,6 +109,9 @@ def main(argv=None):
             from .extract import load_rules, process_group
             rules = load_rules()
             groups = target_groups(con, s, a.test)
+            if a.downloaded_only:
+                ok = {r[0] for r in con.execute("SELECT DISTINCT f.group_key FROM filings f JOIN documents d USING(rcept_no) WHERE d.status='ok'")}
+                groups = [g for g in groups if g in ok]
             con.execute("DELETE FROM icfr_opinions WHERE corp_code IN (SELECT DISTINCT corp_code FROM filings WHERE group_key IN ({}))".format(",".join("?" * len(groups))), groups)
             n = 0
             for i, g in enumerate(groups, 1):

@@ -57,7 +57,7 @@ def classify_all(con, cfg=None):
     con.execute("DELETE FROM reason_tags")
     rows = con.execute(
         "SELECT corp_code, fiscal_year, settle_month, scope, reason_text FROM icfr_opinions "
-        "WHERE opinion NOT IN ('적정','판정불가')").fetchall()
+        "WHERE opinion NOT IN ('적정','판정불가','의견 없음')").fetchall()
     n = 0
     for r in rows:
         for name, kws, ev in classify_text(r["reason_text"] or "", cfg):
