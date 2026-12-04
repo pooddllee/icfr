@@ -125,7 +125,8 @@ def find_auditor(text: str):
     # 글자마다 띄어 쓴 이름: "111한 영 회 계 법 인" → 한영회계법인 (앞 글자가 붙어 있어도 처리)
     # "회 계 법 인 리 안 대표" 처럼 회계법인이 앞에 오는 띄어쓴 이름
     m = re.search(r"회\s+계\s+법\s+인\s+((?:[가-힣]\s+){1,8})대\s*표", text)
-    if m:
+    if m and re.search(r"(?:[가-힣]\s+){1,8}회\s+계\s+법\s+인", text[:m.start() + 9]) is None \
+            and not re.match(r"대\s*표", m.group(1)):
         return "회계법인 " + re.sub(r"\s+", "", m.group(1))
     m = re.search(r"((?:[가-힣]\s+){1,8})회\s+계\s+법\s+인", text)
     if m:
@@ -303,7 +304,7 @@ def business_report_icfr(xml: str):
         for p_, _ in blocks:
             if p_ not in periods:
                 periods.append(p_)
-        cur = next((p_ for p_ in periods if "당기" in p_), periods[0])
+        cur = next((p_ for p_ in periods if "당기" in (p_ or "")), periods[0])
         out = {}
         for p_, r in blocks:
             if p_ != cur:

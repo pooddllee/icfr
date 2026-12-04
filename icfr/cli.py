@@ -64,6 +64,15 @@ def main(argv=None):
             # 결산월이 12월이 아닌 회사도 있어 사업연도 시작 시점부터 조회한다
             bgn, end = f"{y0}0101", datetime.now(KST).strftime("%Y%m%d")
             for m in s["markets"]:
+                if m == "E":
+                    # 기타법인(E): 조회 시점에 상장폐지된 회사가 여기로 분류된다. 사업보고서만 받고,
+                    # 종목코드가 없는 회사(처음부터 비상장)는 지운다.
+                    n = collect_market_list(dart, con, m, ["A001"], bgn, end)
+                    d = con.execute("DELETE FROM filings WHERE corp_cls='E' AND corp_code IN "
+                                    "(SELECT corp_code FROM corps WHERE IFNULL(stock_code,'')='')").rowcount
+                    con.commit()
+                    print(f"시장 E: 목록 {n}건 중 종목코드 없는 회사 {d}건 제외")
+                    continue
                 n = collect_market_list(dart, con, m, s["report_types"], bgn, end)
                 print(f"시장 {m}: 목록 {n}건")
 
@@ -114,14 +123,22 @@ def main(argv=None):
                 groups = [g for g in groups if g in ok]
             con.execute("DELETE FROM icfr_opinions WHERE corp_code IN (SELECT DISTINCT corp_code FROM filings WHERE group_key IN ({}))".format(",".join("?" * len(groups))), groups)
             n = 0
+            errs = []
             for i, g in enumerate(groups, 1):
-                for row in process_group(con, g, rules):
+                try:
+                    rows = list(process_group(con, g, rules))
+                except Exception as ex:  # 한 회사 오류로 전체가 멈추지 않게
+                    errs.append((g, f"{type(ex).__name__}: {ex}"))
+                    continue
+                for row in rows:
                     cols = ",".join(row)
                     con.execute(f"INSERT OR REPLACE INTO icfr_opinions({cols}) VALUES ({','.join('?' * len(row))})", list(row.values()))
                     n += 1
                 print(f"\r추출 {i}/{len(groups)}", end="", file=sys.stderr)
             con.commit()
             print(file=sys.stderr)
+            for g, e in errs:
+                print(f"[추출 오류] {g}: {e}")
             for r in con.execute("SELECT scope, level, opinion, COUNT(*) n FROM icfr_opinions GROUP BY 1,2,3 ORDER BY 1,2,3"):
                 print(f"{r['scope']} {r['level']} {r['opinion']}: {r['n']}")
             print(f"저장 {n}행")
