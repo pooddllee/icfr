@@ -132,7 +132,7 @@ def find_auditor(text: str):
     if m:
         name = re.sub(r"\s+", "", m.group(1))
         # 주소나 문장 끝 글자가 이름 앞에 붙은 경우 제거: "4층 정 동", "빌딩 신 우", "니다 현 대"
-        if len(name) > 2 and re.match(r"\d층|\d호|빌딩|니다|타워|센터", text[max(m.start() - 1, 0):m.start() + 1]):
+        if len(name) > 2 and re.match(r"\d층|\d호|\d일|빌딩|니다|타워|센터", text[max(m.start() - 1, 0):m.start() + 1]):
             name = name[1:]
         return name + "회계법인"
     toks = merge_spaced(text)
@@ -156,6 +156,9 @@ def norm_auditor(name):
     if not name:
         return ""
     s = squeeze(name)
+    s = re.sub(r"\((?:舊|구|前|전)[^)]*\)", "", s)          # "(舊 진일회계법인)" 같은 옛 이름 표기
+    s = re.sub(r"^(?:EY|딜로이트|Deloitte|PwC|KPMG)", "", s)  # 글로벌 네트워크 이름
+    s = {"대성삼경": "대성"}.get(s.replace("회계법인", ""), s)   # 상호 변경 (대성삼경 → 대성)
     for w in ["주식회사", "(주)", "㈜", "유한책임", "회계법인", "법인"]:
         s = s.replace(w, "")
     return s
@@ -223,7 +226,8 @@ def classify_icfr(seg_xml: str, rules: dict) -> dict:
             if (x, y) == (sx, sy) or any(q.match(squeeze(s)) for q in bp):
                 continue
             keep.append(s)
-        r["reason_text"] = " ".join(keep) or None
+        # 사유가 의견 문장 안에만 있는 경우(예: "… 수행되지 아니한 중요한 취약점이 발견되었습니다") 의견 문장을 사유로 쓴다
+        r["reason_text"] = " ".join(keep) or r.get("opinion_sentence") or None
         if not keep:
             r["note"] = "사유 원문 범위를 찾지 못함"
     return r
@@ -480,7 +484,8 @@ def compare(row, b, rules):
         diffs.append(f"의견: 감사보고서 {row['opinion']} / 사업보고서 {b['opinion']}")
     if b.get("level") and squeeze(b["level"]) not in ("-",) and row["level"] and row["level"] not in b["level"]:
         diffs.append(f"인증수준: 감사보고서 {row['level']} / 사업보고서 {b['level']}")
-    if row["auditor"] and b["auditor"] and norm_auditor(row["auditor"]) != norm_auditor(b["auditor"]):
+    # 사업보고서 감사인 칸에 날짜나 사람 이름이 들어간 경우(표 열 밀림)는 비교하지 않는다
+    if row["auditor"] and b["auditor"] and "회계법인" in b["auditor"] and norm_auditor(row["auditor"]) != norm_auditor(b["auditor"]):
         diffs.append(f"감사인: 감사보고서 {row['auditor']} / 사업보고서 {b['auditor']}")
     if any("분류 못함" in d for d in diffs) and len(diffs) == 1:
         return "비교불가", diffs[0]

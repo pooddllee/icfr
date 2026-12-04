@@ -5,7 +5,7 @@ import pandas as pd
 
 from .reasons import load_types, type_names
 
-MARKET = {"Y": "유가증권", "K": "코스닥", "N": "코넥스", "E": "기타"}
+MARKET = {"Y": "유가증권", "K": "코스닥", "N": "코넥스", "E": "기타(상장폐지 등)"}
 TYPE_COUNT_NOTE = "사유 유형별 건수는 복수 집계 기준입니다. 한 건(회사 x 사업연도 x 별도/연결)에 여러 유형이 붙으면 유형마다 1건씩 셉니다."
 
 
@@ -133,7 +133,14 @@ def fss_compare(df):
         d = df[(df.fiscal_year == y) & (df.scope == "별도")]
         if d.empty:
             continue
+        def cnt(a):
+            return {"감사 대상(감사 의견이 있는 회사)": a.corp_code.nunique(),
+                    "비적정 합계": a[a.is_adverse].corp_code.nunique(),
+                    "의견거절": a[a.opinion == "의견거절"].corp_code.nunique(),
+                    "부적정": a[a.opinion == "부적정"].corp_code.nunique()}
         a = d[d.level == "감사"]
+        # 금감원은 상장법인 기준. 조회 시점에 기타법인(E)인 회사는 상장폐지 등으로 빠졌을 수 있어 따로 센다
+        listed = cnt(a[a.corp_cls != "E"])
         ours = {"감사 대상(감사 의견이 있는 회사)": a.corp_code.nunique(),
                 "비적정 합계": a[a.is_adverse].corp_code.nunique(),
                 "의견거절": a[a.opinion == "의견거절"].corp_code.nunique(),
@@ -143,5 +150,6 @@ def fss_compare(df):
         for k in ours:
             rows.append({"사업연도": y, "항목": k, "금감원": fss[k], "이 도구": ours[k],
                          "차이(도구-금감원)": None if fss[k] is None else ours[k] - fss[k],
+                         "이 도구(현재 기타법인 E 제외)": listed[k] if listed else None,
                          "금감원 출처": r["url"]})
     return pd.DataFrame(rows)
